@@ -1,0 +1,8 @@
+# Data (large; download from course repo omroot/DLinFinance-BaruchMFE2026/final_project)
+data/*.parquet
+data/*.zip
+.DS_Store
+__pycache__/
+.ipynb_checkpoints/
+*.pt
+.venv/
