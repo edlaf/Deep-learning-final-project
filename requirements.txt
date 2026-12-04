@@ -1,0 +1,13 @@
+pandas>=2.0
+numpy<2.3
+scipy
+scikit-learn
+xgboost
+pyportfolioopt
+cvxpy
+matplotlib
+seaborn
+pyarrow
+torch
+ipykernel
+nbconvert

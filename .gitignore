@@ -6,3 +6,7 @@ __pycache__/
 .ipynb_checkpoints/
 *.pt
 .venv/
+src/strat/corr_matrix_filtering/data/
+src/strat/corr_matrix_filtering/checkpoints/
+src/strat/alpha/data/
+src/strat/alpha/checkpoints/
