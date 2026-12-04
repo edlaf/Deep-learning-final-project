@@ -93,6 +93,10 @@ if __name__ == "__main__":
         c = np.nanmean([np.corrcoef(A.loc[d].fillna(0), base_a.loc[d].fillna(0))[0, 1] for d in base_a.index])
         print(f"  {k:28s} IC {m:+.4f} (t {t:+.2f})   corr with baseline ML alpha {c:+.2f}")
     covs = {"baseline cov": bt.cov_baseline(ns), "v3 LW k=10": bt.cov_from_daily_parquet("diffusion_v3")}
+    from src.strat.corr_matrix_filtering.config import COV_DIR
+    for nm in ["diffusion_v3x", "diffusion_v3x_k5", "diffusion_v3x_k3"]:   # covariance with the alpha inputs
+        if (COV_DIR / nm).exists():
+            covs[nm.replace("diffusion_", "") + " (alpha inputs)"] = bt.cov_from_daily_parquet(nm)
     res, rows = {}, []
     for an, A in alphas.items():
         for cn, cf in covs.items():

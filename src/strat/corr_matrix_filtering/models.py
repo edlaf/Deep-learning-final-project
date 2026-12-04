@@ -263,7 +263,13 @@ class ConditionEncoder(nn.Module):
         super().__init__()
         self.n = n
         self.has_base = cfg.base != "none"
-        self.img_cnn = MatrixCNN(self.N_IMG_CH + 2 * self.has_base, cfg.enc_channels, cfg.cond_ch)
+        self.extra = cfg.extra_inputs
+        extra_ch = 0
+        if self.extra:          # stock features -> symmetric pair maps; idio corr 21/63/252 + 2 differences
+            self.sx_norm = nn.LayerNorm(cfg.n_stock_feat)
+            self.sx_proj = nn.Linear(cfg.n_stock_feat, 2 * cfg.pair_maps)
+            extra_ch = 5 + 2 * cfg.pair_maps
+        self.img_cnn = MatrixCNN(self.N_IMG_CH + 2 * self.has_base + extra_ch, cfg.enc_channels, cfg.cond_ch)
         # cheap patchify CNN for the L history matrices (4x4 patches -> 25x25), then one residual conv block
         self.hist_cnn = nn.Sequential(nn.Conv2d(2, cfg.hist_ch, 4, stride=4), ResBlock(cfg.hist_ch, cfg.hist_ch))
         self.temporal = TemporalAttention(cfg.hist_ch, cfg.history_weeks, cfg)
@@ -271,13 +277,18 @@ class ConditionEncoder(nn.Module):
         self.glob_mlp = nn.Sequential(nn.Linear(n_glob, cfg.emb_dim), nn.SiLU(), nn.Dropout(cfg.dropout),
                                       nn.Linear(cfg.emb_dim, cfg.emb_dim))
 
-    def forward(self, imgs, hist, glob):
+    def forward(self, imgs, hist, glob, sx=None, icorr=None):
         """imgs (B, 4, n, n) [5d,20d,63d,252d]; hist (B, L, n, n); glob (B, G)."""
         B = imgs.shape[0]
         m = diag_mask(self.n, imgs.device).expand(B, 1, self.n, self.n)
         parts = [imgs, imgs[:, 0:1] - imgs[:, 3:4], imgs[:, 1:2] - imgs[:, 3:4], m]
         if self.has_base:                                   # imgs[:, 4] = Ledoit-Wolf 252d image
             parts.insert(3, imgs[:, 0:1] - imgs[:, 4:5])
+        if self.extra:
+            u, v = self.sx_proj(self.sx_norm(sx)).chunk(2, dim=-1)                 # (B, n, k) each
+            uu = (u[:, :, None, :] * u[:, None, :, :]).permute(0, 3, 1, 2)          # u_i u_j
+            vv = (v[:, :, None, :] + v[:, None, :, :]).permute(0, 3, 1, 2)          # v_i + v_j
+            parts += [icorr, uu, vv]
         x = torch.cat(parts, dim=1)
         c_img = self.img_cnn(x)
         L = hist.shape[1]

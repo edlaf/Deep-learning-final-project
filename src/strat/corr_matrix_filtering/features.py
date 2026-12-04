@@ -39,6 +39,8 @@ class MatrixDataset:
     base_lv: np.ndarray = None          # (D, n) std. log-vol of the base estimator (Ledoit-Wolf 252d), if cfg.base
     base_R: np.ndarray = None           # (D, n, n) its correlation
     base_C: np.ndarray = None           # (D, n, n) its covariance (per-day scale)
+    stock_X: np.ndarray = None          # (D, n, F) alpha stock features (cross-sectional rank-gauss), if extra_inputs
+    icorr: np.ndarray = None            # (D, 3, n, n) idio correlations 21d / 63d / 252d, if extra_inputs
 
     @property
     def n(self) -> int:
@@ -152,6 +154,26 @@ def build_dataset(cfg: Config, save_parquet: bool = True, verbose: bool = True) 
         ds.imgs["lw"][ok] = to_image(lv, fisher_z(corr, cfg.corr_clip))
         if verbose:
             print("Ledoit-Wolf 252d base matrices computed")
+    if cfg.extra_inputs:
+        # same inputs as the alpha model (all computed from data <= d), re-ordered to this module's tickers
+        from ..alpha.config import AlphaConfig
+        from ..alpha.dataset import load_alpha_data
+        ad = load_alpha_data(AlphaConfig(feature_set="v2", feat_transform="rankgauss", drop_redundant=False,
+                                         mkt_clip=5.0, corr_input="idio_multi"), verbose=False)
+        ti = np.array([ad.tickers.index(t) for t in tickers])
+        di = ad.dates.get_indexer(dates); okd = di >= 0
+        Xa = ad.X[:, :, ad.feat_idx]
+        ds.stock_X = np.zeros((D, n, Xa.shape[-1]), dtype=np.float32)
+        ds.stock_X[okd] = Xa[di[okd]][:, ti]
+        ds.icorr = np.zeros((D, 3, n, n), dtype=np.float32)
+        ds.icorr[okd] = ad.corr[di[okd]][:, :, ti][:, :, :, ti]
+        Ma = np.zeros((D, ad.M.shape[1]), dtype=np.float32); Ma[okd] = ad.M[di[okd]]
+        ds.glob = np.concatenate([ds.glob, Ma], axis=1)
+        ds.glob_names = list(ds.glob_names) + [f"alpha_mkt_{k}" for k in range(ad.M.shape[1])]
+        cfg.n_stock_feat = Xa.shape[-1]
+        del ad, Xa
+        if verbose:
+            print(f"extra inputs: {cfg.n_stock_feat} stock features, 3 idio correlation windows, {Ma.shape[1]} market features")
     if verbose:
         for k in idx:
             print(f"{k:5s}: {len(idx[k]):5d} daily samples, {len(eval_idx[k]):4d} week-end samples "

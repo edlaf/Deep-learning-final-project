@@ -40,6 +40,10 @@ class Config:
     head: str = "free"                         # 'free': symmetric image, rho = tanh (v1)
                                                # 'factor': R = normalise(B B' + diag(d))  -> PSD by construction
     n_factors: int = 10
+    extra_inputs: bool = False        # also condition on the alpha model's inputs: per-stock features (as symmetric
+                                      # pair maps), idio correlations 21/63/252d + differences, alpha market features
+    pair_maps: int = 4                # k product maps u_i u_j and k sum maps v_i + v_j from the stock features
+    n_stock_feat: int = 0             # set by build_dataset
     base: str = "none"                         # 'lw252': output = convex mix of Ledoit-Wolf(252d daily) and the
                                                # diffusion matrix, with learned per-date gates (v3)
     spec_floor: float = 0.02                   # floor on specific variance d_i (conditioning)

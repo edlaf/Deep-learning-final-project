@@ -41,6 +41,10 @@ def make_batch(ds: MatrixDataset, d: np.ndarray, device) -> Dict[str, torch.Tens
     S = ds.C5[ds.target_index(d)] * 1e4                       # next-week realized cov, per-day, in %^2
     to = lambda a: torch.from_numpy(np.ascontiguousarray(a, dtype=np.float32)).to(device)
     out = {"imgs": to(imgs), "hist": to(hist), "glob": to(ds.glob[d]), "target": to(tgt), "S": to(S)}
+    if ds.stock_X is not None:
+        ic = ds.icorr[d]
+        out["sx"] = to(ds.stock_X[d])
+        out["icorr"] = to(np.concatenate([ic, ic[:, 0:1] - ic[:, 1:2], ic[:, 1:2] - ic[:, 2:3]], axis=1))
     if ds.base_R is not None:
         out["imgs"] = to(np.concatenate([imgs, ds.imgs["lw"][d][:, None]], axis=1))
         out["base_lv"], out["base_R"] = to(ds.base_lv[d]), to(ds.base_R[d])
@@ -116,7 +120,7 @@ def diffusion_step_loss(model, ae, diff, batch, cfg, ds_stats, train=True):
     t = torch.randint(0, diff.T, (B,), device=z0.device)
     eps = torch.randn_like(z0)
     z_t = diff.q_sample(z0, t, eps)
-    cond = model.cond(batch["imgs"], batch["hist"], batch["glob"])
+    cond = model.cond(batch["imgs"], batch["hist"], batch["glob"], batch.get("sx"), batch.get("icorr"))
     z0_hat = model(z_t, t, cond)
     l_lat = torch.mean((z0_hat - z0) ** 2)
     if model.has_base:                                   # v3: mix the decoded matrix with Ledoit-Wolf 252d
@@ -198,7 +202,7 @@ def predict_images(model, ae, diff, ds, d_idx, cfg, device, n_samples=16, mode="
     out = []
     for d in _batches(np.asarray(d_idx), bs, False, None):
         b = make_batch(ds, d, device)
-        cmap, gemb = model.cond(b["imgs"], b["hist"], b["glob"])
+        cmap, gemb = model.cond(b["imgs"], b["hist"], b["glob"], b.get("sx"), b.get("icorr"))
         B = len(d)
         shape = (B, cfg.latent_ch, *cmap.shape[-2:])
         def final_image(z, cond, rep=1):

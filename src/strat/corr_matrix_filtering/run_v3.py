@@ -17,15 +17,22 @@ from .transforms import image_to_cov
 pd.set_option("display.width", 250); pd.set_option("display.max_columns", 30)
 # usage: run_v3 [k]   k = rank of B in R = normalise(B B^T + D); k=10 reuses the frozen v2 autoencoder,
 # any other k retrains the autoencoder with a k-factor head (B is n x k, B B^T is still n x n)
+# add "x" to also condition on the alpha model's inputs (stock features, idio correlations, alpha market features)
 K = int(sys.argv[1]) if len(sys.argv) > 1 else 10
-TAG = "v3" if K == 10 else f"v3_k{K}"
-cfg = Config(run_name=TAG, head="factor", n_factors=K, lambda_qlike=1.0, lambda_gmv=0.25, base="lw252",
-             compare_optimizers=False)
+X = "x" in sys.argv[2:]
+# add "l2" for a pure L2 loss (arctanh correlations + log-variance diagonal; no QLIKE / GMV terms) and 40% dropout
+L2 = "l2" in sys.argv[2:]
+TAG = "v3" + ("x" if X else "") + ("" if K == 10 else f"_k{K}") + ("_l2" if L2 else "")
+cfg = Config(run_name=TAG, head="factor", n_factors=K, lambda_qlike=0.0 if L2 else 1.0, lambda_gmv=0.0 if L2 else 0.25,
+             dropout=0.4 if L2 else 0.1, base="lw252", compare_optimizers=False, extra_inputs=X)
 ds = build_dataset(cfg, save_parquet=False)
 dev = get_device(cfg)
 if K == 10:
-    ae, _, _ = load_checkpoint(ds, Config(run_name="v2", head="factor", lambda_qlike=1.0, lambda_gmv=0.25), dev,
-                               name="v2_corr_diffusion")
+    import torch
+    from .models import MatrixAutoencoder
+    ck = torch.load(CKPT_DIR / "v2_corr_diffusion.pt", map_location=dev, weights_only=False)   # frozen v2 autoencoder
+    ae = MatrixAutoencoder(Config(run_name="v2", head="factor", lambda_qlike=1.0, lambda_gmv=0.25), ds.n).to(dev)
+    ae.load_state_dict(ck["ae"])
 else:
     ae = train_autoencoder(ds, cfg, dev)
     ae = ae[0] if isinstance(ae, tuple) else ae
